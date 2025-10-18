@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vocab Trainer — Dark</title>
+  <style>
+    :root{
+      --bg:#0b0b0f;
+      --panel:#15151b;
+      --muted:#a6a6b0;
+      --text:#f4f4f7;
+      --accent:#6ea8ff;
+      --ok:#2ecc71;
+      --bad:#ff6b6b;
+      --warn:#f6c344;
+      --shadow:0 10px 30px rgba(0,0,0,.45);
+      --radius:20px;
+      --radius-lg:28px;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial,sans-serif;
+      background:linear-gradient(180deg,#0b0b0f 0%, #0d0d13 100%);
+      color:var(--text);
+    }
+    a{color:inherit; text-decoration:none}
+    .container{max-width:980px;margin:0 auto;padding:20px 16px 28px}
+    header{
+      position:sticky; top:0; z-index:9; backdrop-filter:saturate(1.2) blur(6px);
+      background:rgba(10,10,14,.6); border-bottom:1px solid #1f1f29;
+    }
+    .topbar{display:flex;align-items:center;gap:12px; padding:14px 16px}
+    .brand{font-weight:800;letter-spacing:.3px}
+    nav{display:flex; gap:8px; flex-wrap:wrap}
+    .tab{
+      padding:10px 14px; border-radius:14px; background:#121218; color:#d6d6e3;
+      border:1px solid #1d1d27; cursor:pointer; transition:all .2s ease;
+    }
+    .tab.active{background:#1b1b25; color:#fff; border-color:#2a2a3a; box-shadow:var(--shadow)}
+    .panel{background:var(--panel); border:1px solid #232332; padding:18px; border-radius:var(--radius); box-shadow:var(--shadow)}
+    .row{display:flex; gap:16px; flex-wrap:wrap}
+    .col{flex:1 1 320px}
+    .btn{background:#1e1e27; border:1px solid #2a2a39; color:#fff; padding:12px 16px; border-radius:14px; cursor:pointer; font-weight:600}
+    .btn:disabled{opacity:.55; cursor:not-allowed}
+    .btn.primary{background:linear-gradient(180deg,#2b2bff,#7b7bff); border-color:#6a6aff}
+    .btn.good{background:#1f3b2a; border-color:#2ecc71; color:#c9ffd8}
+    .btn.bad{background:#3b1f22; border-color:#ff6b6b; color:#ffd6d6}
+    .btn.warn{background:#3b321f; border-color:#f3c14e; color:#ffe9b3}
+    input[type="text"], textarea, select{width:100%; background:#101018; color:#fff; border:1px solid #2a2a39; border-radius:12px; padding:12px 14px}
+    textarea{min-height:150px; resize:vertical}
+    label{display:block; font-size:.9rem; color:#c9c9d6; margin:8px 0 6px}
+    .pill{display:inline-flex; align-items:center; gap:8px; padding:10px 12px; background:#111118; border:1px solid #2a2a39; border-radius:999px}
+    .bigcard{background:#111119; border:1px solid #27273a; min-height:280px; border-radius:var(--radius-lg); display:flex; align-items:center; justify-content:center; font-size:44px; font-weight:800; box-shadow:var(--shadow); text-align:center; padding:24px}
+    .subtle{color:#a1a1b4; font-size:.95rem}
+    .letters{display:flex; flex-wrap:wrap; gap:12px; justify-content:center; margin-top:16px}
+    /* Updated: letters are white with subtle glow */
+    .letter{
+      font-size:28px; padding:16px 18px; background:#14141d; border:1px solid #30304a;
+      border-radius:16px; cursor:pointer; user-select:none; box-shadow:var(--shadow);
+      color:#ffffff; text-shadow:0 0 6px rgba(255,255,255,0.4);
+    }
+    .assembled{min-height:64px; padding:16px; text-align:center; font-size:32px; border-radius:18px; background:#13131b; border:1px solid #2c2c3f; box-shadow:var(--shadow)}
+    .typebox{font-size:28px; padding:18px 20px; border-radius:18px}
+    .result{font-weight:700; margin-top:10px}
+    .stats{display:flex; gap:12px; flex-wrap:wrap}
+    .stat{background:#101018; border:1px solid #26263a; border-radius:14px; padding:10px 12px}
+    footer{opacity:.7; font-size:.85rem; text-align:center; padding:24px}
+    .spacer{height:12px}
+    table{width:100%;border-collapse:collapse;margin-top:8px}
+    th,td{padding:8px;border-bottom:1px solid #2a2a39;text-align:left}
+    td input{width:100%;background:#0f0f17;color:#fff;border:1px solid #2a2a39;border-radius:6px;padding:6px}
+    tr:hover{background:#17171e}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="topbar container">
+      <div class="brand">⚡ Vocab Trainer</div>
+      <nav id="nav"></nav>
+      <div style="margin-left:auto" class="subtle" id="deckLabel"></div>
+    </div>
+  </header>
+
+  <main class="container" id="view"></main>
+  <footer>Local-only • Your decks and progress are stored in this browser (localStorage)</footer>
+
+  <script>
+    /*************************************************
+     * Storage & Utilities
+     *************************************************/
+    const STORAGE_KEY = 'vocabTrainer_v1';
+    const state = loadState() || createDefaultState();
+
+    function createDefaultState(){
+      return {
+        decks: {
+          'Deck 1': {
+            items: [],
+            stats: {attempts:0, correct:0},
+            queues: {flash:[], smash:[], write:[], multiEN:[], multiFR:[]},
+            seen:   {flash:0, smash:0, write:0,  multiEN:0, multiFR:0}
+          },
+        },
+        currentDeck: 'Deck 1',
+      }
+    }
+    function loadState(){
+      try{ return JSON.parse(localStorage.getItem(STORAGE_KEY) || ''); }catch(e){ return null }
+    }
+    function saveState(){
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      updateDeckIndicator();
+    }
+    function ensureDeck(name){
+      if(!state.decks[name]){
+        state.decks[name] = {
+          items: [],
+          stats:{attempts:0, correct:0},
+          queues:{flash:[], smash:[], write:[], multiEN:[], multiFR:[]},
+          seen:{flash:0, smash:0, write:0, multiEN:0, multiFR:0}
+        };
+      } else {
+        // ensure new keys exist if user had an older version
+        const d = state.decks[name];
+        d.queues = {flash:[], smash:[], write:[], multiEN:[], multiFR:[], ...d.queues};
+        d.seen   = {flash:0, smash:0, write:0,  multiEN:0, multiFR:0,   ...d.seen};
+      }
+    }
+    function setDeck(name){ ensureDeck(name); state.currentDeck = name; saveState(); }
+    function current(){ ensureDeck(state.currentDeck); return state.decks[state.currentDeck]; }
+
+    function shuffle(arr){
+      for(let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [arr[i],arr[j]]=[arr[j],arr[i]]; }
+      return arr;
+    }
+    function regenQueueIfNeeded(deck, mode){
+      const n = deck.items.length;
+      let q = deck.queues[mode] || [];
+      // If queue missing, empty, or contains an index >= n (deck changed), regenerate
+      const invalid = q.some(i=>i>=n);
+      if(!q.length || invalid){
+        deck.queues[mode] = shuffle([...Array(n).keys()]);
+        deck.seen[mode] = 0;
+      }
+    }
+    function nextIndex(mode){
+      const deck = current();
+      const n = deck.items.length;
+      if(n===0) return -1;
+      regenQueueIfNeeded(deck, mode);
+      const idx = deck.queues[mode].shift();
+      deck.seen[mode]++;
+      saveState();
+      return idx;
+    }
+
+    function parseImport(text){
+      // supports lines like: hello - привіт
+      const lines = text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+      const items = [];
+      for(const line of lines){
+        const m = line.match(/^(.*?)\s*-\s*(.+)$/);
+        if(m){ items.push({prompt:m[1].trim(), answer:m[2].trim(), attempts:0, correct:0}); }
+      }
+      return items;
+    }
+
+    function accuracy(obj){
+      const a = obj.attempts||0, c=obj.correct||0; return a?Math.round(100*c/a):0;
+    }
+
+    function updateDeckIndicator(){
+      const el = document.getElementById('deckLabel');
+      const d = current();
+      const deckAcc = accuracy(d.stats);
+      el.textContent = `${state.currentDeck} • ${d.items.length} words • ${deckAcc}%`; 
+    }
+
+    /*************************************************
+     * Router
+     *************************************************/
+    const routes = {
+      '#/decks': renderDecks,
+      '#/flash': renderFlash,
+      '#/smash': renderSmash,
+      '#/write': renderWrite,
+    };
+
+    const navDefs = [
+      {hash:'#/decks', label:'Decks'},
+      {hash:'#/flash', label:'Flashcards'},
+      {hash:'#/smash', label:'Smash-Up'},
+      {hash:'#/write', label:'Writing'},
+      {hash:'#/multi-en', label:'EN → Other'},
+      {hash:'#/multi-foreign', label:'Other → EN'},
+    ];
+
+    function mountNav(){
+      const nav = document.getElementById('nav');
+      nav.innerHTML = '';
+      navDefs.forEach(def=>{
+        const a = document.createElement('a');
+        a.className = 'tab';
+        a.href = def.hash;
+        a.textContent = def.label;
+        nav.appendChild(a);
+      })
+      highlightTab();
+    }
+    function highlightTab(){
+      const currentHash = location.hash || '#/decks';
+      document.querySelectorAll('.tab').forEach(btn=>{
+        btn.classList.toggle('active', btn.getAttribute('href')===currentHash);
+      })
+    }
+
+    function router(){
+      const hash = location.hash || '#/decks';
+      const view = document.getElementById('view');
+      view.innerHTML = '';
+      (routes[hash]||renderDecks)(view);
+      highlightTab();
+      updateDeckIndicator();
+    }
+
+    window.addEventListener('hashchange', router);
+
+    /*************************************************
+     * Views
+     *************************************************/
+    function emptyDeckHtml(){
+      return `
+        <div class="panel">
+          <div class="bigcard" style="min-height:200px;font-size:28px">
+            This deck is empty. Go to <a class="tab active" href="#/decks" style="margin-left:8px">Decks</a> to import words like <i>hello - привіт</i>.
+          </div>
+        </div>`;
+    }
+
+    /* ---------- Decks (with Edit Deck) ---------- */
+    function renderDecks(root){
+      const deck = current();
+      const wrapper = document.createElement('div');
+
+      // Deck picker + new deck
+      const deckPanel = document.createElement('div'); deckPanel.className='panel';
+      deckPanel.innerHTML = `
+        <div class="row">
+          <div class="col">
+            <label>Choose deck</label>
+            <select id="deckSelect"></select>
+          </div>
+          <div class="col">
+            <label>Create new deck</label>
+            <div class="row">
+              <div class="col" style="flex:1 1 200px"><input id="newDeckName" type="text" placeholder="e.g., Deck 2"/></div>
+              <button id="addDeckBtn" class="btn">Add Deck</button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      // Import / Export / Stats
+      const importPanel = document.createElement('div'); importPanel.className='panel';
+      importPanel.innerHTML = `
+        <div class="row">
+          <div class="col">
+            <label>Import lines (prompt - answer)</label>
+            <textarea id="importArea" placeholder="hello - привіт\ngoodbye - до побачення"></textarea>
+            <div class="spacer"></div>
+            <button id="importBtn" class="btn primary">Import to current deck</button>
+            <span class="subtle" style="margin-left:10px">Existing identical pairs won't be duplicated.</span>
+          </div>
+          <div class="col">
+            <label>Deck summary</label>
+            <div class="stats">
+              <div class="stat">Words: <b id="wordsCount">${deck.items.length}</b></div>
+              <div class="stat">Attempts: <b>${deck.stats.attempts}</b></div>
+              <div class="stat">Accuracy: <b>${accuracy(deck.stats)}%</b></div>
+            </div>
+            <div class="spacer"></div>
+            <button class="btn warn" id="exportBtn">Export deck (txt)</button>
+            <button class="btn bad" id="wipeBtn" style="margin-left:8px">Clear ALL data</button>
+          </div>
+        </div>
+      `;
+
+      // Edit Deck table
+      const editPanel = document.createElement('div'); editPanel.className='panel';
+      editPanel.innerHTML = `
+        <label>Edit Deck</label>
+        <table id="editTable">
+          <thead><tr><th>#</th><th>Prompt (EN)</th><th>Answer (Other)</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="spacer"></div>
+        <button id="saveEdits" class="btn primary">Save Changes</button>
+      `;
+
+      wrapper.appendChild(deckPanel);
+      wrapper.appendChild(importPanel);
+      wrapper.appendChild(editPanel);
+      root.appendChild(wrapper);
+
+      // populate deck list
+      const deckSelect = deckPanel.querySelector('#deckSelect');
+      for(const name of Object.keys(state.decks)){
+        const opt = document.createElement('option'); opt.value = name; opt.textContent = name; if(name===state.currentDeck) opt.selected = true; deckSelect.appendChild(opt);
+      }
+      deckSelect.addEventListener('change', e=>{ setDeck(e.target.value); router(); });
+
+      deckPanel.querySelector('#addDeckBtn').addEventListener('click', ()=>{
+        const name = deckPanel.querySelector('#newDeckName').value.trim() || `Deck ${Object.keys(state.decks).length+1}`;
+        ensureDeck(name); setDeck(name); saveState(); router();
+      });
+
+      importPanel.querySelector('#importBtn').addEventListener('click', ()=>{
+        const text = importPanel.querySelector('#importArea').value;
+        const newItems = parseImport(text);
+        const d = current();
+        let added = 0;
+        const exists = new Set(d.items.map(it=>it.prompt+'\u0001'+it.answer));
+        for(const it of newItems){
+          const key = it.prompt+'\u0001'+it.answer;
+          if(!exists.has(key)){ d.items.push(it); added++; exists.add(key); }
+        }
+        // reset queues for ALL modes so new words enter rotation
+        d.queues = {flash:[], smash:[], write:[], multiEN:[], multiFR:[]};
+        saveState();
+        alert(`Imported ${added} new pairs to ${state.currentDeck}.`);
+        router();
+      });
+
+      importPanel.querySelector('#exportBtn').addEventListener('click', ()=>{
+        const d = current();
+        const lines = d.items.map(it=>`${it.prompt} - ${it.answer}`).join('\n');
+        const blob = new Blob([lines],{type:'text/plain;charset=utf-8'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href=url; a.download=`${state.currentDeck}.txt`; a.click(); URL.revokeObjectURL(url);
+      });
+
+      importPanel.querySelector('#wipeBtn').addEventListener('click', ()=>{
+        if(confirm('This deletes ALL decks and progress on this browser. Continue?')){
+          localStorage.removeItem(STORAGE_KEY); location.reload();
+        }
+      });
+
+      // Build Edit table
+      const tbody = editPanel.querySelector('#editTable tbody');
+      deck.items.forEach((it,i)=>{
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${i+1}</td>
+          <td><input value="${it.prompt.replace(/"/g,'&quot;')}"></td>
+          <td><input value="${it.answer.replace(/"/g,'&quot;')}"></td>
+          <td><button class="btn bad" data-i="${i}" title="Delete">×</button></td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      // Delete row
+      tbody.addEventListener('click', (e)=>{
+        const btn = e.target.closest('button[data-i]');
+        if(!btn) return;
+        const idx = Number(btn.dataset.i);
+        deck.items.splice(idx,1);
+        // reset queues due to index shift
+        deck.queues = {flash:[], smash:[], write:[], multiEN:[], multiFR:[]};
+        saveState();
+        router();
+      });
+
+      // Save edits (preserve attempts/correct when possible)
+      editPanel.querySelector('#saveEdits').addEventListener('click', ()=>{
+        const rows = [...tbody.querySelectorAll('tr')];
+        const oldMap = new Map(deck.items.map(it=>[(it.prompt+'\u0001'+it.answer), it]));
+        const newItems = rows.map(r=>{
+          const p = r.children[1].querySelector('input').value.trim();
+          const a = r.children[2].querySelector('input').value.trim();
+          const key = p+'\u0001'+a;
+          const old = oldMap.get(key);
+          return old ? {...old} : {prompt:p, answer:a, attempts:0, correct:0};
+        }).filter(it=>it.prompt && it.answer);
+        deck.items = newItems;
+        deck.queues = {flash:[], smash:[], write:[], multiEN:[], multiFR:[]};
+        saveState();
+        alert('Deck saved');
+        router();
+      });
+    }
+
+    /* ---------- Flashcards ---------- */
+    function renderFlash(root){
+      const d = current();
+      const idx = nextIndex('flash');
+      const container = document.createElement('div');
+      if(idx===-1){ container.innerHTML = emptyDeckHtml(); root.appendChild(container); return; }
+      const item = d.items[idx];
+
+      container.innerHTML = `
+        <div class="panel">
+          <div class="row" style="align-items:center">
+            <div class="col"><div class="subtle">Flashcards • Random order • No repeats this round</div></div>
+            <div class="col" style="text-align:right">
+              <span class="pill">Deck Acc: <b style="margin-left:6px">${accuracy(d.stats)}%</b></span>
+            </div>
+          </div>
+        </div>
+        <div class="spacer"></div>
+        <div class="bigcard" id="card" style="cursor:pointer">${item.prompt}</div>
+        <div class="spacer"></div>
+        <div class="row">
+          <button class="btn bad" id="dontKnow">I didn’t know</button>
+          <button class="btn good" id="knew">I knew it</button>
+          <button class="btn" id="show">Flip</button>
+          <button class="btn" id="next">Next</button>
+        </div>
+      `;
+      root.appendChild(container);
+
+      const card = container.querySelector('#card');
+      let flipped = false;
+      function flip(){
+        flipped = !flipped;
+        card.textContent = flipped ? item.answer : item.prompt;
+      }
+      container.querySelector('#show').addEventListener('click', flip);
+      card.addEventListener('click', flip);
+
+      function mark(correct){
+        item.attempts=(item.attempts||0)+1; d.stats.attempts++; if(correct){ item.correct=(item.correct||0)+1; d.stats.correct++; }
+        saveState(); router();
+      }
+      container.querySelector('#knew').addEventListener('click', ()=>mark(true));
+      container.querySelector('#dontKnow').addEventListener('click', ()=>mark(false));
+      container.querySelector('#next').addEventListener('click', ()=>router());
+    }
+
+    /* ---------- Smash-Up ---------- */
+    function renderSmash(root){
+      const d = current();
+      const idx = nextIndex('smash');
+      const container = document.createElement('div');
+      if(idx===-1){ container.innerHTML = emptyDeckHtml(); root.appendChild(container); return; }
+      const item = d.items[idx];
+
+      const letters = [...item.answer];
+      const pool = shuffle([...letters]);
+      let assembled = [];
+
+      container.innerHTML = `
+        <div class="panel">
+          <div class="row" style="align-items:center">
+            <div class="col"><div class="subtle">Smash-Up • Tap letters to build the translation</div></div>
+            <div class="col" style="text-align:right">
+              <span class="pill">Deck Acc: <b style="margin-left:6px">${accuracy(d.stats)}%</b></span>
+            </div>
+          </div>
+        </div>
+        <div class="spacer"></div>
+        <div class="bigcard">${item.prompt}</div>
+        <div class="spacer"></div>
+        <div class="assembled" id="assembled">&nbsp;</div>
+        <div class="letters" id="letters"></div>
+        <div class="spacer"></div>
+        <div class="row">
+          <button class="btn" id="backspace">⌫</button>
+          <button class="btn" id="shuffle">Shuffle</button>
+          <button class="btn warn" id="reveal">Reveal</button>
+          <button class="btn" id="skip">Next</button>
+        </div>
+        <div class="result" id="result"></div>
+      `;
+      root.appendChild(container);
+
+      const lettersBox = container.querySelector('#letters');
+      function renderPool(){
+        lettersBox.innerHTML='';
+        pool.forEach((ch,i)=>{
+          const b=document.createElement('button'); b.className='letter'; b.textContent=ch; b.addEventListener('click',()=>{
+            assembled.push(ch); pool.splice(i,1); renderPool(); renderAssembled(); checkAuto();
+          }); lettersBox.appendChild(b);
+        });
+      }
+      function renderAssembled(){
+        const el = container.querySelector('#assembled');
+        el.textContent = assembled.length? assembled.join('') : ' ';
+      }
+      function checkAuto(){
+        const guess = assembled.join('');
+        if(guess.length===item.answer.length){ checkAnswer(guess); }
+      }
+      function checkAnswer(guess){
+        const resultEl = container.querySelector('#result');
+        const norm = (s)=>s.replace(/\s+/g,' ').trim();
+        const ok = norm(guess)===norm(item.answer);
+        item.attempts=(item.attempts||0)+1; d.stats.attempts++;
+        if(ok){ item.correct=(item.correct||0)+1; d.stats.correct++; resultEl.style.color='var(--ok)'; resultEl.textContent='Correct!';
+        } else { resultEl.style.color='var(--bad)'; resultEl.textContent=`Incorrect → ${item.answer}`; }
+        saveState();
+      }
+
+      renderPool(); renderAssembled();
+
+      container.querySelector('#backspace').addEventListener('click',()=>{
+        if(assembled.length){ pool.push(assembled.pop()); renderPool(); renderAssembled(); }
+      });
+      container.querySelector('#shuffle').addEventListener('click',()=>{ shuffle(pool); renderPool(); });
+      container.querySelector('#reveal').addEventListener('click',()=>{
+        assembled = [...item.answer]; pool.length=0; renderPool(); renderAssembled();
+      });
+      container.querySelector('#skip').addEventListener('click',()=>router());
+    }
+
+    /* ---------- Writing ---------- */
+    function renderWrite(root){
+      const d = current();
+      const idx = nextIndex('write');
+      const container = document.createElement('div');
+      if(idx===-1){ container.innerHTML = emptyDeckHtml(); root.appendChild(container); return; }
+      const item = d.items[idx];
+
+      container.innerHTML = `
+        <div class="panel">
+          <div class="row" style="align-items:center">
+            <div class="col"><div class="subtle">Writing • Type the translation</div></div>
+            <div class="col" style="text-align:right">
+              <span class="pill">Deck Acc: <b style="margin-left:6px">${accuracy(d.stats)}%</b></span>
+            </div>
+          </div>
+        </div>
+        <div class="spacer"></div>
+        <div class="bigcard">${item.prompt}</div>
+        <div class="spacer"></div>
+        <input id="answer" class="typebox" type="text" placeholder="Type here…" autofocus />
+        <div class="spacer"></div>
+        <div class="row">
+          <button class="btn primary" id="check">Check</button>
+          <button class="btn" id="next">Next</button>
+          <button class="btn warn" id="reveal">Reveal</button>
+        </div>
+        <div class="result" id="result"></div>
+      `;
+      root.appendChild(container);
+
+      const input = container.querySelector('#answer');
+      const result = container.querySelector('#result');
+
+      function check(){
+        const norm = s=>s.replace(/\s+/g,' ').trim();
+        const guess = norm(input.value);
+        const truth = norm(item.answer);
+        item.attempts=(item.attempts||0)+1; d.stats.attempts++;
+        if(guess && guess===truth){ item.correct=(item.correct||0)+1; d.stats.correct++; result.style.color='var(--ok)'; result.textContent='Correct!'; }
+        else { result.style.color='var(--bad)'; result.textContent=`Answer: ${item.answer}`; }
+        saveState();
+      }
+
+      container.querySelector('#check').addEventListener('click', check);
+      input.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); check(); }});
+      container.querySelector('#next').addEventListener('click', ()=>router());
+      container.querySelector('#reveal').addEventListener('click', ()=>{ result.style.color='var(--warn)'; result.textContent = item.answer; });
+    }
+
+    /*************************************************
+     * Multiple Choice Modes
+     *************************************************/
+    routes['#/multi-en'] = renderMultiEN;
+    routes['#/multi-foreign'] = renderMultiForeign;
+
+    function renderMultiEN(root){
+      const d = current();
+      if(d.items.length===0){ root.innerHTML = emptyDeckHtml(); return; }
+      const idx = nextIndex('multiEN');
+      const item = d.items[idx % d.items.length];
+      const correct = item.answer;
+      const wrongs = shuffle(d.items.filter(it=>it!==item)).slice(0,3).map(it=>it.answer);
+      const options = shuffle([correct, ...wrongs]);
+
+      root.innerHTML = `
+        <div class="panel">
+          <div class="row" style="align-items:center">
+            <div class="col"><div class="subtle">Multiple Choice • EN → Other Language</div></div>
+            <div class="col" style="text-align:right"><span class="pill">Deck Acc: <b>${accuracy(d.stats)}%</b></span></div>
+          </div>
+        </div>
+        <div class="spacer"></div>
+        <div class="bigcard">${item.prompt}</div>
+        <div class="spacer"></div>
+        <div id="options" class="row" style="flex-direction:column;gap:12px"></div>
+        <div class="spacer"></div>
+        <button class="btn" id="next">Next</button>
+        <div class="result" id="result"></div>
+      `;
+
+      const optBox = root.querySelector('#options');
+      const result = root.querySelector('#result');
+
+      options.forEach(opt=>{
+        const b=document.createElement('button');
+        b.className='btn';
+        b.textContent=opt;
+        b.addEventListener('click',()=>{
+          const correctAns = opt===correct;
+          item.attempts=(item.attempts||0)+1; d.stats.attempts++;
+          if(correctAns){ item.correct=(item.correct||0)+1; d.stats.correct++; b.classList.add('good'); result.style.color='var(--ok)'; result.textContent='Correct!'; }
+          else { b.classList.add('bad'); result.style.color='var(--bad)'; result.textContent=`Incorrect → ${correct}`; }
+          Array.from(optBox.children).forEach(btn=>btn.disabled=true);
+          saveState();
+        });
+        optBox.appendChild(b);
+      });
+
+      root.querySelector('#next').addEventListener('click',()=>router());
+    }
+
+    function renderMultiForeign(root){
+      const d = current();
+      if(d.items.length===0){ root.innerHTML = emptyDeckHtml(); return; }
+      const idx = nextIndex('multiFR');
+      const item = d.items[idx % d.items.length];
+      const correct = item.prompt;
+      const wrongs = shuffle(d.items.filter(it=>it!==item)).slice(0,3).map(it=>it.prompt);
+      const options = shuffle([correct, ...wrongs]);
+
+      root.innerHTML = `
+        <div class="panel">
+          <div class="row" style="align-items:center">
+            <div class="col"><div class="subtle">Multiple Choice • Other → EN</div></div>
+            <div class="col" style="text-align:right"><span class="pill">Deck Acc: <b>${accuracy(d.stats)}%</b></span></div>
+          </div>
+        </div>
+        <div class="spacer"></div>
+        <div class="bigcard">${item.answer}</div>
+        <div class="spacer"></div>
+        <div id="options" class="row" style="flex-direction:column;gap:12px"></div>
+        <div class="spacer"></div>
+        <button class="btn" id="next">Next</button>
+        <div class="result" id="result"></div>
+      `;
+
+      const optBox = root.querySelector('#options');
+      const result = root.querySelector('#result');
+
+      options.forEach(opt=>{
+        const b=document.createElement('button');
+        b.className='btn';
+        b.textContent=opt;
+        b.addEventListener('click',()=>{
+          const correctAns = opt===correct;
+          item.attempts=(item.attempts||0)+1; d.stats.attempts++;
+          if(correctAns){ item.correct=(item.correct||0)+1; d.stats.correct++; b.classList.add('good'); result.style.color='var(--ok)'; result.textContent='Correct!'; }
+          else { b.classList.add('bad'); result.style.color='var(--bad)'; result.textContent=`Incorrect → ${correct}`; }
+          Array.from(optBox.children).forEach(btn=>btn.disabled=true);
+          saveState();
+        });
+        optBox.appendChild(b);
+      });
+
+      root.querySelector('#next').addEventListener('click',()=>router());
+    }
+
+    // Init
+    mountNav();
+    router();
+  </script>
+</body>
+</html>
